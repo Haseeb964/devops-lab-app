@@ -1,0 +1,46 @@
+name: DevOps CI Build Pipeline
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: write
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Initialize lab source
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          if [ ! -f app.py ]; then
+            cat > app.py <<'PY'
+          from flask import Flask
+          app = Flask(__name__)
+          @app.route('/')
+          def home():
+              return '<h1>DevOps Class Activity: Docker & GitHub Actions Pipeline Active!</h1>'
+          if __name__ == '__main__':
+              app.run(host='0.0.0.0', port=5000)
+          PY
+            echo 'flask==3.0.0' > requirements.txt
+            cat > Dockerfile <<'DOCKER'
+          FROM python:3.10-slim
+          WORKDIR /app
+          COPY requirements.txt .
+          RUN pip install --no-cache-dir -r requirements.txt
+          COPY . .
+          EXPOSE 5000
+          CMD ["python", "app.py"]
+          DOCKER
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git add app.py requirements.txt Dockerfile
+            git commit -m 'Add Flask app and Dockerfile'
+            git push origin main
+          fi
+      - name: Build Docker Image
+        run: docker build -t devops-flask-app:v1.0 .
+      - name: Test Container Execution
+        run: |
+          docker run -d -p 5000:5000 --name test-app devops-flask-app:v1.0
+          curl --fail --retry 10 --retry-connrefused http://localhost:5000
+          docker ps
+          docker logs test-app
